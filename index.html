@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Highly Available AWS Application Deployment</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0A0F1E;
+    --surface:#111A2E;
+    --surface-2:#16223A;
+    --line:#233252;
+    --text:#DDE6F5;
+    --muted:#7C8AAD;
+    --teal:#2DD9C4;
+    --amber:#F5A524;
+    --red:#F5566B;
+    --teal-dim: rgba(45,217,196,0.12);
+    --amber-dim: rgba(245,165,36,0.12);
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:'Inter',sans-serif;
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  h1,h2,h3{
+    font-family:'Space Grotesk',sans-serif;
+    margin:0;
+    letter-spacing:-0.01em;
+  }
+  .mono{font-family:'JetBrains Mono',monospace;}
+  a{color:inherit;}
+  ::selection{background:var(--teal-dim); color:var(--teal);}
+
+  /* Background grid texture */
+  .grid-bg{
+    position:fixed; inset:0; z-index:-1;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+    background-size:48px 48px;
+    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 40%, transparent 90%);
+  }
+
+  .wrap{max-width:1140px; margin:0 auto; padding:0 32px;}
+
+  /* NAV */
+  nav{
+    position:sticky; top:0; z-index:50;
+    background:rgba(10,15,30,0.85);
+    backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--line);
+  }
+  nav .wrap{display:flex; align-items:center; justify-content:space-between; padding:16px 32px;}
+  .brand{display:flex; align-items:center; gap:10px; font-family:'JetBrains Mono',monospace; font-size:14px; color:var(--text);}
+  .brand .dot{width:8px; height:8px; border-radius:50%; background:var(--teal); box-shadow:0 0 8px var(--teal);}
+  .navlinks{display:flex; gap:28px; font-size:13px; color:var(--muted);}
+  .navlinks a{text-decoration:none; transition:color .2s;}
+  .navlinks a:hover{color:var(--teal);}
+  @media (max-width:720px){ .navlinks{display:none;} }
+
+  /* HERO */
+  header.hero{padding:88px 0 40px;}
+  .eyebrow{
+    display:inline-flex; align-items:center; gap:8px;
+    font-family:'JetBrains Mono',monospace; font-size:12px;
+    color:var(--teal); background:var(--teal-dim);
+    border:1px solid rgba(45,217,196,0.35);
+    padding:6px 12px; border-radius:100px; margin-bottom:24px;
+  }
+  .eyebrow .pulse{width:6px;height:6px;border-radius:50%;background:var(--teal);animation:blink 1.8s infinite;}
+  @keyframes blink{0%,100%{opacity:1;} 50%{opacity:.25;}}
+  h1.title{
+    font-size:clamp(34px, 5.2vw, 58px);
+    font-weight:700;
+    max-width:820px;
+    color:#F4F8FF;
+  }
+  h1.title .accent{color:var(--teal);}
+  .subtitle{
+    max-width:620px; color:var(--muted); font-size:17px; margin-top:20px;
+  }
+  .stat-row{display:flex; gap:36px; margin-top:40px; flex-wrap:wrap;}
+  .stat .num{font-family:'JetBrains Mono',monospace; font-size:28px; font-weight:600; color:#F4F8FF;}
+  .stat .lbl{font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-top:4px;}
+
+  /* DIAGRAM PANEL - signature element */
+  .diagram-panel{
+    margin-top:56px;
+    background:linear-gradient(180deg, var(--surface), var(--bg));
+    border:1px solid var(--line);
+    border-radius:16px;
+    padding:28px 28px 20px;
+    position:relative;
+    overflow:hidden;
+  }
+  .diagram-head{display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; flex-wrap:wrap; gap:12px;}
+  .diagram-head .label{font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em;}
+  #status-banner{
+    font-family:'JetBrains Mono',monospace; font-size:13px;
+    padding:6px 14px; border-radius:8px;
+    background:var(--teal-dim); color:var(--teal); border:1px solid rgba(45,217,196,.35);
+    transition:all .3s ease;
+  }
+  #status-banner.down{background:var(--amber-dim); color:var(--amber); border-color:rgba(245,165,36,.4);}
+  .sim-btn{
+    font-family:'JetBrains Mono',monospace; font-size:13px; cursor:pointer;
+    background:var(--surface-2); color:var(--text); border:1px solid var(--line);
+    padding:9px 16px; border-radius:8px; transition:all .2s ease;
+  }
+  .sim-btn:hover{border-color:var(--teal); color:var(--teal);}
+  .sim-btn:active{transform:scale(0.97);}
+  svg#topology{width:100%; height:auto; display:block;}
+  .az-label{font-family:'JetBrains Mono',monospace; font-size:11px; fill:var(--muted); letter-spacing:.05em;}
+  .node-label{font-family:'Inter',sans-serif; font-size:12px; fill:var(--text); font-weight:500;}
+  .node-sub{font-family:'JetBrains Mono',monospace; font-size:9.5px; fill:var(--muted);}
+  .node-box{fill:var(--surface-2); stroke:var(--line); stroke-width:1.2; transition:all .35s ease;}
+  .node-box.healthy{stroke:var(--teal); }
+  .node-box.down{stroke:var(--red); fill:rgba(245,86,107,0.08); opacity:.4;}
+  .az-boundary{fill:none; stroke:var(--line); stroke-width:1; stroke-dasharray:4 4; rx:14;}
+  .az-boundary.down{stroke:var(--red); opacity:.5;}
+  .flow-line{fill:none; stroke:var(--line); stroke-width:1.4;}
+  .flow-line.active{stroke:var(--teal);}
+  .traffic-dot{fill:var(--teal); filter:drop-shadow(0 0 4px var(--teal));}
+  .caption-note{font-family:'JetBrains Mono',monospace; font-size:11px; fill:var(--amber); opacity:0; transition:opacity .3s ease;}
+  .caption-note.show{opacity:1;}
+
+  /* SECTIONS */
+  section{padding:80px 0;}
+  section.alt{background:var(--surface); border-top:1px solid var(--line); border-bottom:1px solid var(--line);}
+  .section-head{max-width:640px; margin-bottom:48px;}
+  .kicker{font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--teal); text-transform:uppercase; letter-spacing:.08em; margin-bottom:12px; display:block;}
+  .section-head h2{font-size:clamp(24px,3vw,34px); color:#F4F8FF;}
+  .section-head p{color:var(--muted); margin-top:14px; font-size:15.5px;}
+
+  /* LAYER LIST */
+  .layer-list{display:flex; flex-direction:column; border-top:1px solid var(--line);}
+  .layer-row{
+    display:grid; grid-template-columns:64px 1fr 1.4fr; gap:24px;
+    padding:26px 0; border-bottom:1px solid var(--line);
+    align-items:start;
+  }
+  .layer-row .idx{font-family:'JetBrains Mono',monospace; color:var(--muted); font-size:13px; padding-top:2px;}
+  .layer-row h3{font-size:17px; color:#F4F8FF; margin-bottom:6px;}
+  .layer-row .tag{font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--teal); background:var(--teal-dim); padding:3px 8px; border-radius:6px; display:inline-block; margin-bottom:8px;}
+  .layer-row p{color:var(--muted); font-size:14.5px; margin:0;}
+  @media (max-width:720px){ .layer-row{grid-template-columns:1fr; gap:6px;} }
+
+  /* CARDS GRID */
+  .grid-3{display:grid; grid-template-columns:repeat(3,1fr); gap:1px; background:var(--line); border:1px solid var(--line); border-radius:14px; overflow:hidden;}
+  .card{background:var(--bg); padding:28px; }
+  section.alt .card{background:var(--surface);}
+  .card .metric{font-family:'JetBrains Mono',monospace; font-size:30px; font-weight:600; color:var(--teal);}
+  .card .metric-lbl{font-size:13px; color:var(--muted); margin-top:6px;}
+  .card .metric-desc{font-size:13.5px; color:var(--muted); margin-top:14px; line-height:1.55;}
+  @media (max-width:720px){ .grid-3{grid-template-columns:1fr;} }
+
+  /* PIPELINE */
+  .pipeline{display:flex; align-items:center; gap:0; overflow-x:auto; padding-bottom:12px; margin-top:8px;}
+  .pipe-step{
+    flex:0 0 auto; min-width:150px;
+    background:var(--surface-2); border:1px solid var(--line); border-radius:10px;
+    padding:16px; text-align:left;
+  }
+  .pipe-step .n{font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--muted);}
+  .pipe-step .t{font-size:14px; font-weight:600; color:var(--text); margin-top:4px;}
+  .pipe-arrow{flex:0 0 auto; width:36px; text-align:center; color:var(--muted);}
+
+  /* STACK BADGES */
+  .stack-row{display:flex; flex-wrap:wrap; gap:10px; margin-top:8px;}
+  .badge{
+    font-family:'JetBrains Mono',monospace; font-size:12.5px;
+    border:1px solid var(--line); background:var(--surface-2);
+    color:var(--text); padding:8px 14px; border-radius:8px;
+  }
+
+  footer{padding:48px 0 64px; border-top:1px solid var(--line);}
+  footer .wrap{display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px;}
+  footer .fnote{color:var(--muted); font-size:13px; font-family:'JetBrains Mono',monospace;}
+
+  @media (prefers-reduced-motion: reduce){
+    *{animation-duration:0.001ms !important; transition-duration:0.001ms !important;}
+  }
+</style>
+</head>
+<body>
+<div class="grid-bg"></div>
+
+<nav>
+  <div class="wrap">
+    <div class="brand"><span class="dot"></span> HA-DEPLOY / us-east-1</div>
+    <div class="navlinks">
+      <a href="#architecture">Architecture</a>
+      <a href="#layers">Layers</a>
+      <a href="#pipeline">Pipeline</a>
+      <a href="#stack">Stack</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="eyebrow"><span class="pulse"></span> MULTI-AZ &middot; AUTO-FAILOVER &middot; ZERO SINGLE POINT OF FAILURE</span>
+    <h1 class="title">A highly available application<br>built to survive <span class="accent">an entire zone going dark.</span></h1>
+    <p class="subtitle">Reference architecture for deploying a production web application across multiple AWS Availability Zones — with automated health checks, self-healing compute, and a database that fails over without a human in the loop.</p>
+    <div class="stat-row">
+      <div class="stat"><div class="num">99.99%</div><div class="lbl">Target Uptime SLA</div></div>
+      <div class="stat"><div class="num">&lt;60s</div><div class="lbl">RTO on AZ Failure</div></div>
+      <div class="stat"><div class="num">2+</div><div class="lbl">Availability Zones</div></div>
+      <div class="stat"><div class="num">0</div><div class="lbl">Single Points of Failure</div></div>
+    </div>
+
+    <div class="diagram-panel" id="architecture">
+      <div class="diagram-head">
+        <span class="label">// live topology — request path</span>
+        <div style="display:flex; gap:10px; align-items:center;">
+          <span id="status-banner">ALL ZONES HEALTHY</span>
+          <button class="sim-btn" id="failoverBtn">Simulate AZ-A Outage ↺</button>
+        </div>
+      </div>
+      <svg id="topology" viewBox="0 0 1080 460" xmlns="http://www.w3.org/2000/svg">
+        <!-- Route53 -->
+        <rect class="node-box healthy" x="470" y="10" width="140" height="46" rx="8"></rect>
+        <text class="node-label" x="540" y="30" text-anchor="middle">Route 53</text>
+        <text class="node-sub" x="540" y="44" text-anchor="middle">DNS health checks</text>
+
+        <!-- ALB -->
+        <rect class="node-box healthy" x="470" y="92" width="140" height="46" rx="8"></rect>
+        <text class="node-label" x="540" y="112" text-anchor="middle">Application LB</text>
+        <text class="node-sub" x="540" y="126" text-anchor="middle">cross-zone balancing</text>
+
+        <!-- lines from route53 to alb -->
+        <path class="flow-line active" d="M540,56 L540,92"></path>
+
+        <!-- lines from alb to az-a and az-b -->
+        <path id="line-a" class="flow-line active" d="M470,115 C300,115 300,180 260,180"></path>
+        <path id="line-b" class="flow-line active" d="M610,115 C800,115 800,180 840,180"></path>
+
+        <!-- AZ A boundary -->
+        <rect id="az-a-boundary" class="az-boundary" x="60" y="170" width="400" height="260" rx="14"></rect>
+        <text class="az-label" x="80" y="196">AVAILABILITY ZONE A — us-east-1a</text>
+
+        <!-- AZ B boundary -->
+        <rect class="az-boundary" x="620" y="170" width="400" height="260" rx="14"></rect>
+        <text class="az-label" x="640" y="196">AVAILABILITY ZONE B — us-east-1b</text>
+
+        <!-- ASG EC2 A -->
+        <rect id="ec2-a" class="node-box healthy" x="100" y="215" width="150" height="50" rx="8"></rect>
+        <text id="ec2-a-label" class="node-label" x="175" y="236" text-anchor="middle">EC2 (ASG)</text>
+        <text id="ec2-a-sub" class="node-sub" x="175" y="251" text-anchor="middle">2–6 instances</text>
+
+        <!-- ASG EC2 B -->
+        <rect class="node-box healthy" x="670" y="215" width="150" height="50" rx="8"></rect>
+        <text class="node-label" x="745" y="236" text-anchor="middle">EC2 (ASG)</text>
+        <text class="node-sub" x="745" y="251" text-anchor="middle">2–6 instances</text>
+
+        <!-- RDS primary A -->
+        <rect id="rds-a" class="node-box healthy" x="100" y="300" width="150" height="50" rx="8"></rect>
+        <text id="rds-a-label" class="node-label" x="175" y="321" text-anchor="middle">RDS Primary</text>
+        <text id="rds-a-sub" class="node-sub" x="175" y="336" text-anchor="middle">PostgreSQL, sync repl.</text>
+
+        <!-- RDS standby B -->
+        <rect id="rds-b" class="node-box" x="670" y="300" width="150" height="50" rx="8"></rect>
+        <text id="rds-b-label" class="node-label" x="745" y="321" text-anchor="middle">RDS Standby</text>
+        <text id="rds-b-sub" class="node-sub" x="745" y="336" text-anchor="middle">promotes on failure</text>
+
+        <!-- replication line -->
+        <path id="repl-line" class="flow-line" d="M250,325 L670,325" stroke-dasharray="3 3"></path>
+
+        <!-- EC2 to RDS lines -->
+        <path class="flow-line active" d="M175,265 L175,300"></path>
+        <path class="flow-line active" d="M745,265 L745,300"></path>
+
+        <!-- Shared services -->
+        <rect class="node-box healthy" x="330" y="385" width="150" height="42" rx="8"></rect>
+        <text class="node-label" x="405" y="404" text-anchor="middle">S3 + CloudFront</text>
+        <text class="node-sub" x="405" y="417" text-anchor="middle">static assets, backups</text>
+
+        <rect class="node-box healthy" x="600" y="385" width="150" height="42" rx="8"></rect>
+        <text class="node-label" x="675" y="404" text-anchor="middle">ElastiCache</text>
+        <text class="node-sub" x="675" y="417" text-anchor="middle">multi-AZ replication group</text>
+
+        <text id="caption" class="caption-note" x="540" y="460" text-anchor="middle">AZ-A unreachable → Route 53 stops routing → RDS standby promoted → traffic served entirely from AZ-B</text>
+      </svg>
+    </div>
+  </div>
+</header>
+
+<section id="layers">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="kicker">Architecture Layers</span>
+      <h2>Every layer assumes the one below it can disappear.</h2>
+      <p>The design goal isn't "no failures" — it's that no single failure is visible to a user. Each layer below is deployed redundantly across at least two Availability Zones.</p>
+    </div>
+    <div class="layer-list">
+      <div class="layer-row">
+        <div class="idx">01</div>
+        <div><span class="tag">Edge</span><h3>DNS &amp; Content Delivery</h3></div>
+        <p>Route 53 performs active health checks against each AZ and stops resolving to unhealthy endpoints within seconds. CloudFront caches static assets at edge locations and shields the origin from traffic spikes, with a WAF web ACL filtering common exploits before they reach the app.</p>
+      </div>
+      <div class="layer-row">
+        <div class="idx">02</div>
+        <div><span class="tag">Traffic</span><h3>Load Balancing</h3></div>
+        <p>An internet-facing Application Load Balancer spans every AZ in the VPC. Cross-zone load balancing is enabled so requests are distributed evenly across all healthy targets, not just the ones in the AZ that received the connection.</p>
+      </div>
+      <div class="layer-row">
+        <div class="idx">03</div>
+        <div><span class="tag">Compute</span><h3>Auto Scaling Groups</h3></div>
+        <p>EC2 instances run behind an Auto Scaling Group configured with a minimum of one healthy instance per AZ. Failed health checks trigger automatic instance replacement; scaling policies react to CPU and request-count metrics from CloudWatch.</p>
+      </div>
+      <div class="layer-row">
+        <div class="idx">04</div>
+        <div><span class="tag">Data</span><h3>Multi-AZ Database</h3></div>
+        <p>RDS runs in Multi-AZ mode with synchronous replication to a standby in a second zone. On a detected failure, RDS automatically promotes the standby and repoints the DNS endpoint — typically inside 60–120 seconds, with no application-level changes.</p>
+      </div>
+      <div class="layer-row">
+        <div class="idx">05</div>
+        <div><span class="tag">Cache</span><h3>ElastiCache Replication Group</h3></div>
+        <p>A Redis replication group with automatic failover keeps session state and hot query results available even if the primary cache node's zone is lost, avoiding a cold-cache stampede on the database.</p>
+      </div>
+      <div class="layer-row">
+        <div class="idx">06</div>
+        <div><span class="tag">Storage</span><h3>Durable Object Storage</h3></div>
+        <p>S3 stores user uploads and database backups with versioning and cross-region replication enabled, giving the system a recovery point independent of any single region.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="alt">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="kicker">Resilience Targets</span>
+      <h2>What "highly available" means in numbers.</h2>
+    </div>
+    <div class="grid-3">
+      <div class="card">
+        <div class="metric">99.99%</div>
+        <div class="metric-lbl">Uptime SLA</div>
+        <div class="metric-desc">≈ 52 minutes of allowed downtime per year, achieved through redundancy rather than manual intervention.</div>
+      </div>
+      <div class="card">
+        <div class="metric">&lt; 60s</div>
+        <div class="metric-lbl">Recovery Time Objective</div>
+        <div class="metric-desc">Time from an AZ becoming unreachable to traffic being fully served from the surviving zone.</div>
+      </div>
+      <div class="card">
+        <div class="metric">&lt; 5s</div>
+        <div class="metric-lbl">Recovery Point Objective</div>
+        <div class="metric-desc">Maximum data loss window, bounded by synchronous Multi-AZ database replication.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="pipeline">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="kicker">Deployment Pipeline</span>
+      <h2>Shipping changes without risking availability.</h2>
+      <p>New releases roll out to one AZ at a time behind the load balancer, with automated health checks gating progression to the next batch.</p>
+    </div>
+    <div class="pipeline">
+      <div class="pipe-step"><div class="n">01</div><div class="t">Git push → CodePipeline</div></div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step"><div class="n">02</div><div class="t">CodeBuild: test + image build</div></div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step"><div class="n">03</div><div class="t">Push to ECR</div></div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step"><div class="n">04</div><div class="t">Rolling deploy: AZ-A first</div></div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step"><div class="n">05</div><div class="t">ALB health check gate</div></div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step"><div class="n">06</div><div class="t">Rolling deploy: AZ-B</div></div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step"><div class="n">07</div><div class="t">Auto rollback on alarm</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="stack">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="kicker">Tech Stack</span>
+      <h2>Built entirely on managed AWS services.</h2>
+      <p>No self-managed failover logic — every layer below owns its own health checking and recovery.</p>
+    </div>
+    <div class="stack-row">
+      <span class="badge">Route 53</span>
+      <span class="badge">CloudFront</span>
+      <span class="badge">AWS WAF</span>
+      <span class="badge">Application Load Balancer</span>
+      <span class="badge">EC2 Auto Scaling</span>
+      <span class="badge">RDS Multi-AZ (PostgreSQL)</span>
+      <span class="badge">ElastiCache for Redis</span>
+      <span class="badge">S3 + Cross-Region Replication</span>
+      <span class="badge">CodePipeline / CodeBuild</span>
+      <span class="badge">CloudWatch + SNS Alarms</span>
+      <span class="badge">Terraform</span>
+      <span class="badge">VPC across 2+ AZs</span>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="fnote">// reference architecture — click "Simulate AZ-A Outage" above to see the failover path</div>
+    <div class="fnote">us-east-1 &middot; multi-az &middot; 2026</div>
+  </div>
+</footer>
+
+<script>
+  const btn = document.getElementById('failoverBtn');
+  const banner = document.getElementById('status-banner');
+  const caption = document.getElementById('caption');
+  let down = false;
+
+  const azBoundary = document.getElementById('az-a-boundary');
+  const ec2a = document.getElementById('ec2-a');
+  const rdsa = document.getElementById('rds-a');
+  const rdsb = document.getElementById('rds-b');
+  const rdsaLabel = document.getElementById('rds-a-label');
+  const rdsaSub = document.getElementById('rds-a-sub');
+  const rdsbLabel = document.getElementById('rds-b-label');
+  const rdsbSub = document.getElementById('rds-b-sub');
+  const lineA = document.getElementById('line-a');
+  const replLine = document.getElementById('repl-line');
+
+  function setDown(state){
+    down = state;
+    if(down){
+      banner.textContent = 'AZ-A UNREACHABLE — FAILOVER ACTIVE';
+      banner.classList.add('down');
+      btn.textContent = 'Restore AZ-A ↺';
+      azBoundary.classList.add('down');
+      ec2a.classList.remove('healthy'); ec2a.classList.add('down');
+      rdsa.classList.remove('healthy'); rdsa.classList.add('down');
+      rdsaLabel.textContent = 'RDS (unreachable)';
+      rdsaSub.textContent = 'failed over';
+      rdsb.classList.add('healthy');
+      rdsbLabel.textContent = 'RDS Primary';
+      rdsbSub.textContent = 'promoted from standby';
+      lineA.classList.remove('active');
+      replLine.setAttribute('marker-end','');
+      caption.classList.add('show');
+    } else {
+      banner.textContent = 'ALL ZONES HEALTHY';
+      banner.classList.remove('down');
+      btn.textContent = 'Simulate AZ-A Outage ↺';
+      azBoundary.classList.remove('down');
+      ec2a.classList.add('healthy'); ec2a.classList.remove('down');
+      rdsa.classList.add('healthy'); rdsa.classList.remove('down');
+      rdsaLabel.textContent = 'RDS Primary';
+      rdsaSub.textContent = 'PostgreSQL, sync repl.';
+      rdsb.classList.remove('healthy');
+      rdsbLabel.textContent = 'RDS Standby';
+      rdsbSub.textContent = 'promotes on failure';
+      lineA.classList.add('active');
+      caption.classList.remove('show');
+    }
+  }
+
+  btn.addEventListener('click', () => setDown(!down));
+</script>
+
+</body>
+</html>
